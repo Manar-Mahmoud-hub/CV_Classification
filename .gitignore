@@ -1,0 +1,30 @@
+# Environnement Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Données et CV personnels
+data/
+app/temp/
+
+# Modèles entraînés et fichiers volumineux
+models/
+
+# Rapports pouvant contenir des données personnelles
+reports/
+
+# Configuration et secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Système
+.DS_Store
+Thumbs.db
