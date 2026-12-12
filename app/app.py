@@ -5,6 +5,30 @@ from pathlib import Path
 
 import streamlit as st
 
+# ==================================================
+# FONCTION SOFTMAX
+# ==================================================
+
+def softmax(scores):
+    scores = [float(score) for score in scores]
+
+    if not scores:
+        return []
+
+    max_score = max(scores)
+
+    exp_scores = [
+        math.exp(score - max_score)
+        for score in scores
+    ]
+
+    total = sum(exp_scores)
+
+    return [
+        score / total
+        for score in exp_scores
+    ]
+
 # Ajouter le dossier de l'application au chemin Python
 APP_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = APP_DIR.parent
@@ -199,12 +223,6 @@ def step_title(number: int, label: str) -> None:
     )
 
 
-def softmax(scores):
-    """Convertit les scores de décision en pourcentages relatifs."""
-    m = max(scores)
-    exps = [math.exp(s - m) for s in scores]
-    total = sum(exps)
-    return [e / total for e in exps]
 
 
 MEDALS = ["🥇", "🥈", "🥉"]

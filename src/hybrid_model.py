@@ -21,10 +21,28 @@ from scipy.sparse import csr_matrix, hstack
 
 
 # ==================================================
-# 1. CHARGEMENT DES DONNEES
+# 1. PATHS AND CONFIGURATION
 # ==================================================
 
-df = pd.read_csv("data/processed/resumes_clean.csv")
+DATA_PATH = "data/processed/resumes_clean.csv"
+ENCODER_PATH = "models/sentence_bert_encoder"
+
+MODEL_PATH = "models/hybrid_classifier_C2.joblib"
+METRICS_PATH = "reports/hybrid_metrics_C2.csv"
+
+# Model hyperparameters
+TFIDF_WEIGHT = 1.0
+SBERT_WEIGHT = 1.0
+SVM_C = 2
+
+
+# ==================================================
+# 2. LOAD DATA
+# ==================================================
+
+print("\nLoading dataset...")
+
+df = pd.read_csv(DATA_PATH)
 
 X = df["Resume_clean"].fillna("").astype(str)
 y = df["Category"]
@@ -37,15 +55,15 @@ X_train, X_test, y_train, y_test = train_test_split(
     stratify=y
 )
 
-print("Nombre de CV d'entraînement :", len(X_train))
-print("Nombre de CV de test :", len(X_test))
+print("Training samples:", len(X_train))
+print("Test samples:", len(X_test))
 
 
 # ==================================================
-# 2. REPRESENTATION TF-IDF WORD + CHARACTER
+# 3. TF-IDF WORD + CHARACTER REPRESENTATION
 # ==================================================
 
-print("\nConstruction des vecteurs TF-IDF...")
+print("\nBuilding TF-IDF features...")
 
 tfidf = FeatureUnion([
     (
@@ -70,28 +88,26 @@ tfidf = FeatureUnion([
     )
 ])
 
-# Apprendre le vocabulaire uniquement sur les données d'entraînement
-X_train_tfidf = tfidf.fit_transform(X_train)
+print("\nFitting TF-IDF on training data...")
 
-# Transformer les données de test avec le même vocabulaire
+X_train_tfidf = tfidf.fit_transform(X_train)
 X_test_tfidf = tfidf.transform(X_test)
 
-# Normaliser la représentation lexicale
 X_train_tfidf = normalize(X_train_tfidf, norm="l2")
 X_test_tfidf = normalize(X_test_tfidf, norm="l2")
 
-print("Dimension TF-IDF :", X_train_tfidf.shape[1])
+print("TF-IDF dimension:", X_train_tfidf.shape[1])
 
 
 # ==================================================
-# 3. REPRESENTATION SENTENCE-BERT
+# 4. SENTENCE-BERT REPRESENTATION
 # ==================================================
 
-print("\nChargement de Sentence-BERT...")
+print("\nLoading Sentence-BERT...")
 
-encoder = SentenceTransformer("models/sentence_bert_encoder")
+encoder = SentenceTransformer(ENCODER_PATH)
 
-print("\nGénération des embeddings d'entraînement...")
+print("\nEncoding training resumes...")
 
 X_train_sbert = encoder.encode(
     X_train.tolist(),
@@ -101,7 +117,7 @@ X_train_sbert = encoder.encode(
     normalize_embeddings=True
 )
 
-print("\nGénération des embeddings de test...")
+print("\nEncoding test resumes...")
 
 X_test_sbert = encoder.encode(
     X_test.tolist(),
@@ -111,44 +127,39 @@ X_test_sbert = encoder.encode(
     normalize_embeddings=True
 )
 
-print("Dimension Sentence-BERT :", X_train_sbert.shape[1])
+print("Sentence-BERT dimension:", X_train_sbert.shape[1])
 
 
 # ==================================================
-# 4. FUSION DES DEUX REPRESENTATIONS
+# 5. HYBRID FEATURE FUSION
 # ==================================================
 
-print("\nFusion des représentations...")
+print("\nCombining TF-IDF and Sentence-BERT features...")
 
-# Conversion des embeddings denses en matrices creuses
 X_train_sbert = csr_matrix(X_train_sbert)
 X_test_sbert = csr_matrix(X_test_sbert)
 
-# Poids identiques pour la première expérience
-tfidf_weight = 1.0
-sbert_weight = 1.0
-
 X_train_hybrid = hstack([
-    X_train_tfidf * tfidf_weight,
-    X_train_sbert * sbert_weight
+    X_train_tfidf * TFIDF_WEIGHT,
+    X_train_sbert * SBERT_WEIGHT
 ], format="csr")
 
 X_test_hybrid = hstack([
-    X_test_tfidf * tfidf_weight,
-    X_test_sbert * sbert_weight
+    X_test_tfidf * TFIDF_WEIGHT,
+    X_test_sbert * SBERT_WEIGHT
 ], format="csr")
 
-print("Dimension finale :", X_train_hybrid.shape[1])
+print("Final feature dimension:", X_train_hybrid.shape[1])
 
 
 # ==================================================
-# 5. ENTRAINEMENT DU CLASSIFICATEUR
+# 6. TRAIN LINEAR SVM
 # ==================================================
 
-print("\nEntraînement du Linear SVM...")
+print(f"\nTraining LinearSVC with C={SVM_C}...")
 
 classifier = LinearSVC(
-    C=1,
+    C=SVM_C,
     class_weight="balanced",
     max_iter=5000,
     random_state=42
@@ -156,24 +167,40 @@ classifier = LinearSVC(
 
 classifier.fit(X_train_hybrid, y_train)
 
+print("Training completed.")
+
 
 # ==================================================
-# 6. EVALUATION
+# 7. MODEL EVALUATION
 # ==================================================
+
+print("\nEvaluating model...")
 
 y_pred = classifier.predict(X_test_hybrid)
 
 accuracy = accuracy_score(y_test, y_pred)
-f1_macro = f1_score(y_test, y_pred, average="macro")
-f1_weighted = f1_score(y_test, y_pred, average="weighted")
 
-print("\n========== RESULTATS MODELE HYBRIDE ==========")
+f1_macro = f1_score(
+    y_test,
+    y_pred,
+    average="macro",
+    zero_division=0
+)
+
+f1_weighted = f1_score(
+    y_test,
+    y_pred,
+    average="weighted",
+    zero_division=0
+)
+
+print("\n========== HYBRID MODEL C=2 RESULTS ==========")
 
 print(f"Accuracy    : {accuracy:.4f}")
-print(f"F1 Macro    : {f1_macro:.4f}")
-print(f"F1 Weighted : {f1_weighted:.4f}")
+print(f"Macro F1    : {f1_macro:.4f}")
+print(f"Weighted F1 : {f1_weighted:.4f}")
 
-print("\nRapport de classification :")
+print("\nClassification report:")
 
 print(classification_report(
     y_test,
@@ -183,7 +210,7 @@ print(classification_report(
 
 
 # ==================================================
-# 7. SAUVEGARDE DU MODELE
+# 8. SAVE MODEL AND METRICS
 # ==================================================
 
 os.makedirs("models", exist_ok=True)
@@ -193,25 +220,23 @@ joblib.dump(
     {
         "tfidf": tfidf,
         "classifier": classifier,
-        "tfidf_weight": tfidf_weight,
-        "sbert_weight": sbert_weight
+        "tfidf_weight": TFIDF_WEIGHT,
+        "sbert_weight": SBERT_WEIGHT,
+        "svm_C": SVM_C
     },
-    "models/hybrid_classifier.joblib"
+    MODEL_PATH
 )
 
-# Sauvegarder les métriques
 metrics = pd.DataFrame([{
     "Accuracy": accuracy,
     "F1_Macro": f1_macro,
     "F1_Weighted": f1_weighted,
-    "TFIDF_Weight": tfidf_weight,
-    "SBERT_Weight": sbert_weight,
-    "SVM_C": 1
+    "TFIDF_Weight": TFIDF_WEIGHT,
+    "SBERT_Weight": SBERT_WEIGHT,
+    "SVM_C": SVM_C
 }])
 
-metrics.to_csv(
-    "reports/hybrid_metrics.csv",
-    index=False
-)
+metrics.to_csv(METRICS_PATH, index=False)
 
-print("\nModèle hybride sauvegardé avec succès.")
+print("\nModel saved successfully:", MODEL_PATH)
+print("Metrics saved successfully:", METRICS_PATH)
